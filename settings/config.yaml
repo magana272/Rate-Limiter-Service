@@ -1,0 +1,14 @@
+server:
+  host: "localhost"
+  listen_port: "8080"
+
+resources:
+  - name: Server1
+    endpoint: /v1/{username}/keys/{key}
+    destination_url: "http://localhost:9001"
+  - name: Server1
+    endpoint: /v1/{username}/keys/{key}
+    destination_url: "http://localhost:9001"
+  - name: Server1
+    endpoint: /v1/{username}/keys/{key}
+    destination_url: "http://localhost:9001"

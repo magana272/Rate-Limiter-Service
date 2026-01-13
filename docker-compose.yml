@@ -1,0 +1,54 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  mock-backend:
+    build:
+      context: ./mock_backend
+      dockerfile: Dockerfile
+    ports:
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9001/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  rate-limiter:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - REDIS_HOST=redis
+      - SERVER_HOST=0.0.0.0
+    volumes:
+      - ./settings/docker-config.yaml:/app/settings/config.yaml:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      mock-backend:
+        condition: service_healthy
+
+  loadtest:
+    build:
+      context: .
+      dockerfile: Dockerfile.loadtest
+    volumes:
+      - ./test_scenarios.csv:/app/test_scenarios.csv:ro
+      - ./results:/app/results
+    environment:
+      - URL=http://rate-limiter:8080
+      - REDIS_HOST=redis
+    depends_on:
+      - rate-limiter
+    profiles:
+      - test

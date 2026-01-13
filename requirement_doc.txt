@@ -1,0 +1,460 @@
+================================================================================
+                        RATE LIMITER SERVICE
+                   Software Requirements Specification
+================================================================================
+
+1. Introduction
+
+    1.1 Purpose
+        This document specifies the software requirements for a Rate Limiter 
+        Service implemented in Go. The rate limiter protects backend services 
+        from excessive requests by controlling the rate at which clients can 
+        make API calls. It prevents abuse, ensures fair usage, and maintains 
+        system stability under high load conditions.
+
+    1.2 Intended Audience
+        - Backend Developers: To implement and integrate the rate limiter
+        - DevOps Engineers: To deploy and configure rate limiting policies
+        - System Architects: To understand integration points and scalability
+        - QA Engineers: To develop test cases and validate functionality
+        - API Consumers: To understand rate limiting behavior and headers
+
+    1.3 Intended Use
+        The rate limiter service is intended to:
+        - Protect APIs from denial-of-service attacks
+        - Enforce fair usage policies across clients
+        - Prevent resource exhaustion on backend services
+        - Provide graceful degradation under heavy load
+        - Enable monetization through tiered rate limits
+
+    1.4 Product Scope
+        The Rate Limiter Service is a middleware component that:
+        - Intercepts incoming HTTP requests
+        - Tracks request counts per client/IP/API key
+        - Allows or denies requests based on configured limits
+        - Returns appropriate HTTP status codes and headers
+        - Supports multiple rate limiting algorithms
+        - Provides configuration via environment variables or config files
+
+    1.5 Definitions and Acronyms
+        - Rate Limit: Maximum number of requests allowed in a time window
+        - Token Bucket: Algorithm where tokens are added at a fixed rate
+        - Sliding Window: Algorithm using a rolling time window for counting
+        - Fixed Window: Algorithm using discrete time intervals
+        - Leaky Bucket: Algorithm processing requests at a constant rate
+        - TPS: Transactions Per Second
+        - RPS: Requests Per Second
+        - TTL: Time To Live
+        - API Key: Unique identifier for authenticating API consumers
+        - Burst: Short-term spike in requests above the average rate
+
+--------------------------------------------------------------------------------
+
+2. Overall Description
+
+    2.1 User Needs
+        - API Providers need to protect their services from overload
+        - API Consumers need clear feedback when rate limited
+        - Operations teams need visibility into rate limiting metrics
+        - Business stakeholders need flexible limit configurations
+        - Security teams need protection against abuse and attacks
+
+    2.2 Assumptions and Dependencies
+        Assumptions:
+        - Go 1.21 or higher is available in the runtime environment
+        - System has sufficient memory for in-memory rate limit storage
+        - Network latency between rate limiter and backend is minimal
+        - Clock synchronization is maintained across distributed instances
+
+        Dependencies:
+        - Standard Go HTTP library (net/http)
+        - Redis (optional, for distributed rate limiting)
+        - Configuration management library
+        - Logging framework
+        - Metrics/monitoring system integration
+
+--------------------------------------------------------------------------------
+
+3. System Features and Requirements
+
+    3.1 Functional Requirements
+
+        3.1.1 Numbered and Described
+
+            FR-001: Request Identification
+                The system shall identify requests using IP address, API key, 
+                or custom headers as configurable identifiers.
+
+            FR-002: Rate Limit Enforcement
+                The system shall track request counts and enforce configured 
+                rate limits per identifier.
+
+            FR-003: Multiple Algorithm Support
+                The system shall support Token Bucket, Fixed Window, Sliding 
+                Window Log, and Sliding Window Counter algorithms.
+
+            FR-004: HTTP Response Headers
+                The system shall include rate limit headers in responses:
+                - X-RateLimit-Limit: Maximum requests allowed
+                - X-RateLimit-Remaining: Requests remaining in window
+                - X-RateLimit-Reset: Unix timestamp when limit resets
+                - Retry-After: Seconds to wait (when rate limited)
+
+            FR-005: Rate Limit Exceeded Response
+                The system shall return HTTP 429 (Too Many Requests) when a 
+                client exceeds their rate limit.
+
+            FR-006: Configuration Management
+                The system shall load rate limit configurations from 
+                environment variables, config files, or programmatic setup.
+
+            FR-007: Whitelist/Blacklist Support
+                The system shall support whitelisting (unlimited access) and 
+                blacklisting (blocked access) of specific identifiers.
+
+            FR-008: Tiered Rate Limits
+                The system shall support different rate limits based on 
+                client tiers (e.g., free, premium, enterprise).
+
+            FR-009: Graceful Passthrough
+                The system shall allow requests to pass through when rate 
+                limiter storage is unavailable (fail-open mode, configurable).
+
+            FR-010: Request Logging
+                The system shall log rate-limited requests with relevant 
+                details for monitoring and debugging.
+
+        3.1.2 EARS Format Requirements
+
+            EARS-001: When a request arrives, the system shall extract the 
+                      client identifier from the configured source (IP/API key).
+
+            EARS-002: When a client's request count is below the limit, the 
+                      system shall forward the request to the backend service.
+
+            EARS-003: When a client's request count reaches the limit, the 
+                      system shall reject the request with HTTP 429 status.
+
+            EARS-004: When a time window expires, the system shall reset the 
+                      request counter for that window.
+
+            EARS-005: When the rate limiter storage fails, the system shall 
+                      either allow all requests (fail-open) or deny all 
+                      requests (fail-close) based on configuration.
+
+            EARS-006: When a whitelisted client sends a request, the system 
+                      shall bypass rate limiting checks entirely.
+
+            EARS-007: When a blacklisted client sends a request, the system 
+                      shall immediately reject with HTTP 403 Forbidden.
+
+            EARS-008: When a request is processed, the system shall update 
+                      rate limit headers in the response.
+
+        3.1.3 BDD Format (Gherkin)
+
+            Feature: Rate Limiting
+                As an API provider
+                I want to limit the number of requests from each client
+                So that my backend services are protected from overload
+
+            Scenario: Request within rate limit
+                Given the rate limit is 100 requests per minute
+                And the client "client-123" has made 50 requests this minute
+                When the client sends a new request
+                Then the request should be forwarded to the backend
+                And the response header "X-RateLimit-Remaining" should be "49"
+
+            Scenario: Request exceeds rate limit
+                Given the rate limit is 100 requests per minute
+                And the client "client-123" has made 100 requests this minute
+                When the client sends a new request
+                Then the response status should be 429
+                And the response header "Retry-After" should indicate wait time
+                And the response body should contain "Rate limit exceeded"
+
+            Scenario: Rate limit window reset
+                Given the rate limit is 100 requests per minute
+                And the client "client-123" has exhausted their limit
+                When 60 seconds have passed
+                And the client sends a new request
+                Then the request should be forwarded to the backend
+                And the response header "X-RateLimit-Remaining" should be "99"
+
+            Scenario: Whitelisted client bypass
+                Given the client "admin-client" is whitelisted
+                When the client sends 1000 requests in 1 minute
+                Then all requests should be forwarded to the backend
+
+            Scenario: Blacklisted client blocked
+                Given the client "malicious-client" is blacklisted
+                When the client sends a request
+                Then the response status should be 403
+
+    3.2 Non-Functional Requirements
+
+        3.2.1 Performance
+            NFR-PERF-001: The rate limiter shall add no more than 5ms latency 
+                          to 95% of requests under normal load.
+            NFR-PERF-002: The rate limiter shall handle at least 10,000 
+                          requests per second on a single instance.
+            NFR-PERF-003: Memory usage shall not exceed 100MB for tracking 
+                          up to 100,000 unique clients.
+            NFR-PERF-004: Rate limit checks shall complete in under 1ms for 
+                          99% of operations using in-memory storage.
+
+        3.2.2 Security
+            NFR-SEC-001: Only authenticated administrators shall modify rate 
+                         limit configurations at runtime.
+            NFR-SEC-002: API keys shall never be logged in plaintext.
+            NFR-SEC-003: The system shall protect against rate limit bypass 
+                         attempts (header spoofing, IP rotation).
+            NFR-SEC-004: Rate limiting data shall be isolated between tenants 
+                         in multi-tenant deployments.
+
+        3.2.3 Usability, Reliability, Compliance
+            NFR-USE-001: Configuration syntax shall be documented with examples.
+            NFR-USE-002: Error messages shall clearly indicate rate limit 
+                         status and retry timing.
+            NFR-REL-001: The rate limiter shall maintain 99.9% availability.
+            NFR-REL-002: The system shall gracefully handle storage failures 
+                         without crashing.
+            NFR-COM-001: Rate limiting headers shall comply with IETF draft 
+                         RateLimit Header Fields specification.
+
+    3.3 External Interface Requirements
+
+        3.3.1 Performance Requirements
+            - Response time: < 5ms added latency (P95)
+            - Throughput: > 10,000 RPS per instance
+            - Concurrent connections: > 1,000 simultaneous
+            - Storage operations: < 1ms for in-memory, < 10ms for Redis
+
+        3.3.2 Safety Requirements
+            - Fail-safe defaults: Conservative rate limits by default
+            - Circuit breaker: Automatic recovery from backend failures
+            - Resource limits: Maximum memory and goroutine constraints
+            - Graceful shutdown: Complete in-flight requests before exit
+
+        3.3.3 Security Requirements
+            - Input validation: Sanitize all client identifiers
+            - Header validation: Prevent header injection attacks
+            - Secure defaults: Rate limiting enabled by default
+            - Audit logging: Log configuration changes and overrides
+
+        3.3.4 Software Quality Attributes
+            - Maintainability: Modular design with clear interfaces
+            - Testability: > 80% code coverage with unit tests
+            - Extensibility: Plugin architecture for custom algorithms
+            - Observability: Prometheus metrics and structured logging
+
+        3.3.5 Business Rules
+            - BR-001: Free tier clients: 100 requests/minute
+            - BR-002: Premium tier clients: 1,000 requests/minute
+            - BR-003: Enterprise tier clients: 10,000 requests/minute
+            - BR-004: Burst allowance: 2x limit for 10-second windows
+            - BR-005: Cooldown period: 60 seconds after limit exceeded
+
+    3.4 System Features
+
+        SF-001: Token Bucket Algorithm
+            - Tokens added at constant rate
+            - Burst capacity up to bucket size
+            - Smooth rate limiting with burst tolerance
+
+        SF-002: Fixed Window Counter
+            - Simple time-based windows
+            - Counter reset at window boundaries
+            - Low memory overhead
+
+        SF-003: Sliding Window Log
+            - Precise request tracking
+            - No boundary burst issues
+            - Higher memory usage
+
+        SF-004: Sliding Window Counter
+            - Hybrid approach balancing accuracy and memory
+            - Weighted counts from adjacent windows
+            - Good balance of precision and efficiency
+
+        SF-005: HTTP Middleware Integration
+            - Standard http.Handler wrapper
+            - Compatible with popular Go frameworks
+            - Chain with other middleware
+
+        SF-006: Distributed Rate Limiting (Optional)
+            - Redis backend for shared state
+            - Consistent hashing for scalability
+            - Eventual consistency model
+
+--------------------------------------------------------------------------------
+
+4. Other Requirements
+
+    4.1 Database Requirements
+        In-Memory Storage:
+            - sync.Map or concurrent-safe data structures
+            - Automatic cleanup of expired entries
+            - Memory limit enforcement
+
+        Redis Storage (Optional):
+            - Redis 6.0+ recommended
+            - Lua scripting for atomic operations
+            - Key prefix isolation for namespacing
+            - TTL-based automatic expiration
+
+    4.2 Legal and Regulatory Requirements
+        - Rate limiting policies must be documented in API Terms of Service
+        - Rate limit headers must accurately reflect current status
+        - Users must be notified of rate limit changes in advance
+        - Audit logs must be retained per organizational policy
+
+    4.3 Internationalization and Localization
+        - Error messages support UTF-8 encoding
+        - Response messages can be customized per locale
+        - Timestamps use ISO 8601 format with timezone
+        - Configuration supports locale-specific number formats
+
+    4.4 Risk Management (FMEA Matrix)
+
+        +-------------------+----------+----------+----------+-------+----------------------+
+        | Failure Mode      | Severity | Occur.   | Detect.  | RPN   | Mitigation           |
+        +-------------------+----------+----------+----------+-------+----------------------+
+        | Storage failure   | 8        | 3        | 2        | 48    | Fail-open mode       |
+        | Clock skew        | 5        | 4        | 3        | 60    | Use monotonic clock  |
+        | Memory exhaustion | 9        | 2        | 4        | 72    | LRU eviction policy  |
+        | Config error      | 7        | 3        | 2        | 42    | Config validation    |
+        | Race condition    | 8        | 2        | 5        | 80    | Atomic operations    |
+        | Bypass attack     | 9        | 4        | 3        | 108   | Multi-layer ident.   |
+        | Network partition | 6        | 3        | 2        | 36    | Local fallback       |
+        +-------------------+----------+----------+----------+-------+----------------------+
+
+        RPN = Severity x Occurrence x Detection (Lower is better)
+        Scale: 1-10 where 10 is highest risk/worst outcome
+
+--------------------------------------------------------------------------------
+
+5. Appendices
+
+    5.1 Glossary
+
+        API Gateway: Entry point that routes requests to backend services
+        Backpressure: Mechanism to slow down producers when consumers are overwhelmed
+        Burst: Temporary spike in request rate above the average
+        Client Identifier: Unique key used to track rate limits (IP, API key, etc.)
+        Distributed Rate Limiting: Rate limiting across multiple service instances
+        Fail-Open: Allow requests when rate limiter fails
+        Fail-Close: Deny requests when rate limiter fails
+        Jitter: Random variation added to prevent thundering herd
+        Middleware: Software that sits between client and server
+        Quota: Total number of requests allowed in a time period
+        Redis: In-memory data store used for distributed state
+        Throttling: Controlling the rate of request processing
+        Time Window: Duration over which requests are counted
+        Token: Unit of permission to make a request
+
+    5.2 Use Cases and Diagrams
+
+        Use Case 1: Basic Rate Limiting
+            Actor: API Client
+            Precondition: Client has valid API key
+            Flow:
+                1. Client sends HTTP request with API key
+                2. Rate limiter extracts API key from header
+                3. Rate limiter checks current request count
+                4. If under limit, forward request and decrement counter
+                5. If over limit, return 429 with Retry-After header
+            Postcondition: Request handled according to rate limit policy
+
+        Use Case 2: Administrative Override
+            Actor: System Administrator
+            Precondition: Admin is authenticated
+            Flow:
+                1. Admin accesses rate limit configuration
+                2. Admin modifies limits for specific client/tier
+                3. System validates new configuration
+                4. System applies changes (immediate or scheduled)
+            Postcondition: New rate limits are in effect
+
+        System Architecture Diagram (ASCII):
+
+            +-------------+     +------------------+     +-------------+
+            |   Client    |---->|   Rate Limiter   |---->|   Backend   |
+            |  (Browser/  |     |   (Go Service)   |     |   Service   |
+            |   App/API)  |<----|                  |<----|             |
+            +-------------+     +------------------+     +-------------+
+                                        |
+                                        v
+                                +------------------+
+                                |  Storage Layer   |
+                                | (Memory / Redis) |
+                                +------------------+
+
+        Request Flow Diagram (ASCII):
+
+            Client Request
+                  |
+                  v
+            +------------------+
+            | Extract Client   |
+            | Identifier       |
+            +------------------+
+                  |
+                  v
+            +------------------+
+            | Check Whitelist/ |---> [Whitelisted] ---> Forward Request
+            | Blacklist        |---> [Blacklisted] ---> Return 403
+            +------------------+
+                  |
+                  v [Normal]
+            +------------------+
+            | Get Current      |
+            | Request Count    |
+            +------------------+
+                  |
+                  v
+            +------------------+
+            | Count < Limit?   |---> [No] ---> Return 429 + Retry-After
+            +------------------+
+                  |
+                  v [Yes]
+            +------------------+
+            | Increment Count  |
+            | Forward Request  |
+            +------------------+
+                  |
+                  v
+            +------------------+
+            | Add Rate Limit   |
+            | Headers          |
+            +------------------+
+                  |
+                  v
+            Return Response
+
+    5.3 To Be Determined (TBD) List
+
+        TBD-001: Redis cluster configuration for high availability
+            Status: Pending infrastructure review
+            Due: Before production deployment
+
+        TBD-002: Integration with existing API Gateway
+            Status: Awaiting gateway team input
+            Due: Sprint 3
+
+        TBD-003: Metrics dashboard requirements
+            Status: Pending stakeholder feedback
+            Due: Sprint 2
+
+        TBD-004: Rate limit notification system
+            Status: Design phase
+            Due: Sprint 4
+
+        TBD-005: Dynamic rate limit adjustment based on load
+            Status: Research required
+            Due: Future release
+
+================================================================================
+                            END OF DOCUMENT
+                        Version: 1.0 | Date: 2026-01-12
+================================================================================
