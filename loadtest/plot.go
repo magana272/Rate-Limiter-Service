@@ -71,6 +71,7 @@ func PlotThroughputVsUsers(stats []Stats, filename string) error {
 	}
 
 	p.Legend.Top = true
+	p.Y.Min = 0
 	return p.Save(8*vg.Inch, 5*vg.Inch, filename)
 }
 
@@ -126,6 +127,7 @@ func PlotLatencyVsUsers(stats []Stats, filename string) error {
 	}
 
 	p.Legend.Top = true
+	p.Y.Min = 0
 	return p.Save(8*vg.Inch, 5*vg.Inch, filename)
 }
 
@@ -135,6 +137,12 @@ func PlotSuccessRatioVsUsers(stats []Stats, filename string) error {
 	p.Title.Text = "Success Rate vs Users"
 	p.X.Label.Text = "Users"
 	p.Y.Label.Text = "Success Rate (%)"
+
+	// Force Y axis to 0-100 by adding invisible anchor points
+	anchor := plotter.XYs{{X: 0, Y: 0}, {X: 0, Y: 100}}
+	anchorScatter, _ := plotter.NewScatter(anchor)
+	anchorScatter.Color = color.RGBA{A: 0} // fully transparent
+	p.Add(anchorScatter)
 
 	perminuteData, bucketData := splitByLimiter(stats)
 
@@ -167,6 +175,8 @@ func PlotSuccessRatioVsUsers(stats []Stats, filename string) error {
 	}
 
 	p.Legend.Top = true
+	p.X.Min = 0
+	p.Y.Min = 0
 	p.Y.Max = 100
 	return p.Save(8*vg.Inch, 5*vg.Inch, filename)
 }
@@ -234,6 +244,7 @@ func PlotRateLimitedComparison(stats []Stats, filename string) error {
 	p.NominalX(labels...)
 
 	p.Legend.Top = true
+	p.Y.Min = 0
 	return p.Save(8*vg.Inch, 5*vg.Inch, filename)
 }
 
