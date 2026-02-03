@@ -1,7 +1,7 @@
 ## up: build and start docker compose services
 .PHONY: up
 up:
-	docker compose up -d --build
+	docker compose up -d --build --remove-orphans --force-recreate
 
 ## down: stop docker compose services
 .PHONY: down

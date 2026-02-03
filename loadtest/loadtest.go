@@ -61,15 +61,15 @@ func DefaultConfig() Config {
 func NewRedisClient(host string, port int) *redis.Client {
 	return redis.NewClient(&redis.Options{
 		Addr:            fmt.Sprintf("%s:%d", host, port),
-		PoolSize:        10, // Small pool - reused across scenarios
-		MinIdleConns:    2,
-		MaxIdleConns:    5,
-		MaxActiveConns:  10,
+		PoolSize:        200, // Small pool - reused across scenarios
+		MinIdleConns:    50,
+		MaxIdleConns:    100,
+		MaxActiveConns:  200,
 		PoolFIFO:        true,
 		ConnMaxIdleTime: 5 * time.Minute,
-		PoolTimeout:     30 * time.Second,
+		PoolTimeout:     60 * time.Second,
 		DialTimeout:     5 * time.Second,
-		MaxRetries:      5,
+		MaxRetries:      3,
 	})
 }
 
@@ -90,7 +90,6 @@ func SeedUsers(rdb *redis.Client, numUsers int, tokens int) error {
 	now := time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z")
 
 	batchSize := 100
-	seeded := 0
 	for start := 0; start < numUsers; start += batchSize {
 		end := start + batchSize
 		if end > numUsers {
@@ -112,7 +111,6 @@ func SeedUsers(rdb *redis.Client, numUsers int, tokens int) error {
 		if _, err := pipe.Exec(ctx); err != nil {
 			return err
 		}
-		seeded = end
 	}
 
 	return nil
@@ -157,9 +155,9 @@ func Run(cfg Config) Stats {
 	client := &http.Client{
 		Timeout: 60 * time.Second,
 		Transport: &http.Transport{
-			MaxIdleConns:          200,
-			MaxIdleConnsPerHost:   200,
-			MaxConnsPerHost:       200,
+			MaxIdleConns:          1000,
+			MaxIdleConnsPerHost:   1000,
+			MaxConnsPerHost:       0,
 			IdleConnTimeout:       120 * time.Second,
 			ResponseHeaderTimeout: 30 * time.Second,
 			DisableKeepAlives:     false,

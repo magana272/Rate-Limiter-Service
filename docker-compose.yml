@@ -8,6 +8,11 @@ services:
       interval: 10s
       timeout: 10s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 2G
 
   mock-backend:
     build:
@@ -20,6 +25,11 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 1G
 
   rate-limiter:
     build:
@@ -37,6 +47,11 @@ services:
         condition: service_healthy
       mock-backend:
         condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 1G
 
   loadtest:
     build:
@@ -52,3 +67,8 @@ services:
       - rate-limiter
     profiles:
       - test
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 2G
