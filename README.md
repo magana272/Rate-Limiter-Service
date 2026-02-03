@@ -138,10 +138,10 @@ bucket,100,20,10,50,1
 ```
 ## Development:
 ```bash 
-docker-compose --profile test run --rm loadtest
+make up
 ```
 
 ## Run tests:
 ```bash 
-docker-compose --profile test run --rm loadtest
+make test
 ```
